@@ -26,7 +26,7 @@
   // true  = aplikasi LAMA (v1.1, belum punya ExamAppBridge) masih boleh masuk.
   //         Pakai ini selama masa peralihan sampai semua siswa memperbarui aplikasi.
   // false = hanya aplikasi v1.2 ke atas yang boleh (disarankan setelah semua update).
-  var ALLOW_LEGACY_WEBVIEW = true;
+  var ALLOW_LEGACY_WEBVIEW = false;
 
   // Versi minimal aplikasi (versionCode di app/build.gradle). 0 = tidak dibatasi.
   // v1.2 = 3. Isi 3 kalau ingin memaksa semua siswa memakai v1.2 ke atas.
