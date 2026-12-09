@@ -557,7 +557,10 @@
               <h1 class="admin-page-title">Hasil Pengaduan Siswa</h1>
               <p class="admin-page-subtitle">Laporan dugaan kecurangan yang dikirim siswa lewat menu Pengaduan. Identitas pelapor tidak dicatat.</p>
             </div>
-            <div style="display: flex; gap: 0.5rem;">
+            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+              <button class="btn btn-sm btn-primary" onclick="ComplaintsManager.print()" title="Cetak daftar pengaduan sesuai filter yang tampil">
+                🖨️ Cetak
+              </button>
               <button class="btn btn-sm btn-secondary" onclick="ComplaintsManager.renderAdminTable()">
                 🔄 Muat Ulang
               </button>
@@ -568,12 +571,22 @@
           </div>
 
           <div class="card" style="margin-bottom: 1.25rem; padding: 1rem 1.25rem; display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center;">
-            <input type="text" id="complaintSearchInput" class="form-input" style="max-width: 280px;" placeholder="🔍 Cari nama / ruang / isi laporan..." oninput="ComplaintsManager.renderAdminTable()">
-            <select id="complaintStatusFilter" class="form-select" style="max-width: 220px;" onchange="ComplaintsManager.renderAdminTable()">
+            <input type="text" id="complaintSearchInput" class="form-input" style="max-width: 260px;" placeholder="🔍 Cari nama / ruang / isi laporan..." oninput="ComplaintsManager.renderAdminTable()">
+            <select id="complaintStatusFilter" class="form-select" style="max-width: 210px;" onchange="ComplaintsManager.renderAdminTable()">
               <option value="">Semua Status</option>
               <option value="baru">Belum Ditindaklanjuti</option>
               <option value="selesai">Sudah Ditindaklanjuti</option>
             </select>
+            <select id="complaintRoomFilter" class="form-select" style="max-width: 170px;" onchange="ComplaintsManager.renderAdminTable()" aria-label="Filter ruang">
+              <option value="">Semua Ruang</option>
+            </select>
+            <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
+              <label for="complaintDateFrom" style="font-size:0.8rem; font-weight:700; color:var(--text-muted);">Tanggal</label>
+              <input type="date" id="complaintDateFrom" class="form-input" style="max-width: 160px;" onchange="ComplaintsManager.renderAdminTable()" aria-label="Dari tanggal">
+              <span style="font-size:0.8rem; color:var(--text-muted);">s.d.</span>
+              <input type="date" id="complaintDateTo" class="form-input" style="max-width: 160px;" onchange="ComplaintsManager.renderAdminTable()" aria-label="Sampai tanggal">
+              <button class="btn btn-sm btn-outline" type="button" onclick="ComplaintsManager.filterToday()">Hari Ini</button>
+            </div>
             <button class="btn btn-sm btn-secondary" onclick="ComplaintsManager.resetFilters()">Reset Filter</button>
             <span id="complaintCountText" style="margin-left:auto; font-size:0.85rem; font-weight:600; color:var(--text-muted);"></span>
           </div>
