@@ -168,6 +168,80 @@ const ComplaintsManager = {
     return td;
   },
 
+  /* Tanggal (WITA) dalam format YYYY-MM-DD, untuk filter rentang tanggal */
+  _dayKey(date) {
+    return date.toLocaleDateString('en-CA', { timeZone: 'Asia/Makassar' });
+  },
+
+  _dateRange() {
+    let from = document.getElementById('complaintDateFrom')?.value || '';
+    let to = document.getElementById('complaintDateTo')?.value || '';
+    if (from && to && from > to) [from, to] = [to, from];
+    return { from, to };
+  },
+
+  /* Terapkan SEMUA filter yang sedang aktif di layar (status, ruang, tanggal, kata kunci) */
+  _filterRows(list) {
+    const statusFilter = document.getElementById('complaintStatusFilter')?.value || '';
+    const room = document.getElementById('complaintRoomFilter')?.value || '';
+    const query = (document.getElementById('complaintSearchInput')?.value || '').trim().toLowerCase();
+    const { from, to } = this._dateRange();
+
+    let rows = list;
+    if (statusFilter === 'baru') rows = rows.filter(c => c.status !== 'selesai');
+    if (statusFilter === 'selesai') rows = rows.filter(c => c.status === 'selesai');
+    if (room) rows = rows.filter(c => (c.room || '').trim() === room);
+    if (from || to) {
+      rows = rows.filter(c => {
+        const d = this._toDate(c);
+        if (!d) return false;
+        const day = this._dayKey(d);
+        return (!from || day >= from) && (!to || day <= to);
+      });
+    }
+    if (query) {
+      rows = rows.filter(c =>
+        (c.suspected_name || '').toLowerCase().includes(query) ||
+        (c.room || '').toLowerCase().includes(query) ||
+        (c.description || '').toLowerCase().includes(query)
+      );
+    }
+    return rows;
+  },
+
+  /* Isi pilihan "Ruang" dari data pengaduan yang ada */
+  _populateRoomFilter(list) {
+    const sel = document.getElementById('complaintRoomFilter');
+    if (!sel) return;
+    const rooms = [...new Set(list.map(c => (c.room || '').trim()).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+    const existing = Array.from(sel.options).slice(1).map(o => o.value);
+    if (existing.length === rooms.length && existing.every((v, i) => v === rooms[i])) return;
+
+    const current = sel.value;
+    sel.replaceChildren();
+    const all = document.createElement('option');
+    all.value = '';
+    all.textContent = 'Semua Ruang';
+    sel.appendChild(all);
+    rooms.forEach(r => {
+      const o = document.createElement('option');
+      o.value = r;
+      o.textContent = r;
+      sel.appendChild(o);
+    });
+    sel.value = rooms.includes(current) ? current : '';
+  },
+
+  filterToday() {
+    const today = this._dayKey(new Date());
+    const f = document.getElementById('complaintDateFrom');
+    const t = document.getElementById('complaintDateTo');
+    if (f) f.value = today;
+    if (t) t.value = today;
+    this.renderAdminTable();
+  },
+
   async renderAdminTable() {
     const body = document.getElementById('complaintsTableBody');
     if (!body) return;
@@ -190,20 +264,9 @@ const ComplaintsManager = {
 
     this._cache = list;
     this._applyBadge(list);
+    this._populateRoomFilter(list);
 
-    const statusFilter = document.getElementById('complaintStatusFilter')?.value || '';
-    const query = (document.getElementById('complaintSearchInput')?.value || '').trim().toLowerCase();
-
-    let rows = list;
-    if (statusFilter === 'baru') rows = rows.filter(c => c.status !== 'selesai');
-    if (statusFilter === 'selesai') rows = rows.filter(c => c.status === 'selesai');
-    if (query) {
-      rows = rows.filter(c =>
-        (c.suspected_name || '').toLowerCase().includes(query) ||
-        (c.room || '').toLowerCase().includes(query) ||
-        (c.description || '').toLowerCase().includes(query)
-      );
-    }
+    const rows = this._filterRows(list);
 
     const countEl = document.getElementById('complaintCountText');
     if (countEl) {
@@ -241,20 +304,30 @@ const ComplaintsManager = {
 
       const actionTd = document.createElement('td');
       const wrap = document.createElement('div');
-      wrap.style.cssText = 'display:flex; gap:0.35rem; flex-wrap:wrap;';
+      wrap.style.cssText = 'display:flex; gap:0.35rem; flex-wrap:wrap; align-items:center; min-width:150px;';
 
       const toggleBtn = document.createElement('button');
       toggleBtn.className = 'btn btn-sm btn-secondary';
       toggleBtn.textContent = isDone ? '↩️ Tandai Baru' : '✅ Tandai Selesai';
       toggleBtn.addEventListener('click', () => this.toggleStatus(c.id, isDone ? 'baru' : 'selesai'));
 
+      const printBtn = document.createElement('button');
+      printBtn.className = 'btn btn-sm btn-secondary';
+      printBtn.textContent = '🖨️';
+      printBtn.title = 'Cetak lembar tindak lanjut pengaduan ini';
+      printBtn.setAttribute('aria-label', 'Cetak lembar tindak lanjut pengaduan ini');
+      printBtn.addEventListener('click', () => this.printOne(c.id));
+
       const delBtn = document.createElement('button');
       delBtn.className = 'btn btn-sm btn-outline';
       delBtn.style.cssText = 'color:var(--danger); border-color:var(--danger);';
-      delBtn.textContent = '🗑️ Hapus';
+      delBtn.textContent = '🗑️';
+      delBtn.title = 'Hapus pengaduan ini';
+      delBtn.setAttribute('aria-label', 'Hapus pengaduan ini');
       delBtn.addEventListener('click', () => this.remove(c.id));
 
       wrap.appendChild(toggleBtn);
+      wrap.appendChild(printBtn);
       wrap.appendChild(delBtn);
       actionTd.appendChild(wrap);
       tr.appendChild(actionTd);
@@ -263,11 +336,236 @@ const ComplaintsManager = {
     });
   },
 
+  /* ==========================================================
+     CETAK LAPORAN
+     Mencetak daftar pengaduan sesuai filter yang sedang tampil.
+     Dicetak di halaman yang sama (bukan jendela baru) supaya tidak
+     diblokir pop-up blocker di HP. Di HP pilih "Simpan sebagai PDF".
+     Semua teks lewat textContent, jadi aman dari injeksi HTML.
+  ========================================================== */
+  _el(tag, className, text) {
+    const e = document.createElement(tag);
+    if (className) e.className = className;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  },
+
+  _filterDescription() {
+    const status = document.getElementById('complaintStatusFilter')?.value || '';
+    const room = document.getElementById('complaintRoomFilter')?.value || '';
+    const query = (document.getElementById('complaintSearchInput')?.value || '').trim();
+    const { from, to } = this._dateRange();
+    const fmt = (iso) => {
+      const [y, m, d] = iso.split('-').map(Number);
+      return new Date(y, m - 1, d).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+    };
+
+    const parts = [];
+    parts.push(status === 'baru' ? 'Belum ditindaklanjuti'
+      : status === 'selesai' ? 'Sudah ditindaklanjuti'
+      : 'Semua status');
+    if (room) parts.push(`ruang ${room}`);
+    if (from && to) parts.push(from === to ? `tanggal ${fmt(from)}` : `tanggal ${fmt(from)} s.d. ${fmt(to)}`);
+    else if (from) parts.push(`mulai tanggal ${fmt(from)}`);
+    else if (to) parts.push(`sampai tanggal ${fmt(to)}`);
+    if (query) parts.push(`kata kunci "${query}"`);
+    return parts.join(', ');
+  },
+
+  _buildKop(area) {
+    const kop = this._el('div', 'cp-kop');
+    const logo = this._el('img', 'cp-logo');
+    logo.alt = '';
+    logo.src = 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgimTBivKDSFO4bvP-J3zqbrh4EbDGIlV75ttSxc8W0EKY6Vkfgu7ks0MjswXa5pwwJKvWDrR2psJ8eOiarRdbsKRhPyhwun2yOYXgNPX3VaQmrrlM0Mk3S_q6erZztoHU/s220/LOGO-MAN-3-HSS-HD.ico';
+    logo.onerror = () => { logo.style.display = 'none'; };
+    const kopText = this._el('div', 'cp-kop-text');
+    kopText.appendChild(this._el('div', 'cp-kop-1', 'KEMENTERIAN AGAMA REPUBLIK INDONESIA'));
+    kopText.appendChild(this._el('div', 'cp-kop-2', 'MADRASAH ALIYAH NEGERI 3 HULU SUNGAI SELATAN'));
+    kopText.appendChild(this._el('div', 'cp-kop-3', 'Portal Ujian — Panel Proktor'));
+    kop.appendChild(logo);
+    kop.appendChild(kopText);
+    area.appendChild(kop);
+    return logo;
+  },
+
+  _nowWita() {
+    return new Date().toLocaleString('id-ID', {
+      timeZone: 'Asia/Makassar', day: 'numeric', month: 'long', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', hour12: false
+    });
+  },
+
+  /* Tunggu logo termuat (maks 1,5 detik), lalu buka dialog cetak dan bersihkan sesudahnya */
+  async _commitPrint(logo) {
+    await new Promise(resolve => {
+      if (logo.complete) return resolve();
+      const t = setTimeout(resolve, 1500);
+      const done = () => { clearTimeout(t); resolve(); };
+      logo.addEventListener('load', done, { once: true });
+      logo.addEventListener('error', done, { once: true });
+    });
+
+    document.body.classList.add('printing-complaints');
+    const cleanup = () => {
+      document.body.classList.remove('printing-complaints');
+      const a = document.getElementById('complaintPrintArea');
+      if (a) a.remove();
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+  },
+
+  _buildPrintArea(rows) {
+    const old = document.getElementById('complaintPrintArea');
+    if (old) old.remove();
+
+    const area = this._el('div');
+    area.id = 'complaintPrintArea';
+
+    const logo = this._buildKop(area);
+
+    // Judul + keterangan
+    area.appendChild(this._el('h1', 'cp-title', 'LAPORAN PENGADUAN DUGAAN KECURANGAN UJIAN'));
+
+    const now = this._nowWita();
+    const done = rows.filter(c => c.status === 'selesai').length;
+    const meta = this._el('div', 'cp-meta');
+    meta.appendChild(this._el('div', null, `Dicetak: ${now} WITA`));
+    meta.appendChild(this._el('div', null, `Filter: ${this._filterDescription()}`));
+    meta.appendChild(this._el('div', null, `Jumlah: ${rows.length} pengaduan (${done} sudah ditindaklanjuti, ${rows.length - done} belum)`));
+    area.appendChild(meta);
+
+    // Tabel
+    const table = this._el('table', 'cp-table');
+    const thead = this._el('thead');
+    const hr = this._el('tr');
+    ['No', 'Waktu (WITA)', 'Peserta Didik yang Dicurigai', 'Ruang', 'Deskripsi Kecurigaan', 'Status']
+      .forEach(h => hr.appendChild(this._el('th', null, h)));
+    thead.appendChild(hr);
+    table.appendChild(thead);
+
+    const tbody = this._el('tbody');
+    rows.forEach((c, i) => {
+      const tr = this._el('tr');
+      tr.appendChild(this._el('td', 'cp-center', String(i + 1)));
+      tr.appendChild(this._el('td', 'cp-nowrap', this._formatWita(this._toDate(c))));
+      tr.appendChild(this._el('td', 'cp-bold', c.suspected_name || '-'));
+      tr.appendChild(this._el('td', 'cp-center', c.room || '-'));
+      tr.appendChild(this._el('td', 'cp-desc', c.description || '-'));
+      tr.appendChild(this._el('td', 'cp-center', c.status === 'selesai' ? 'Ditindaklanjuti' : 'Baru'));
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    area.appendChild(table);
+
+    area.appendChild(this._el('p', 'cp-note',
+      'Catatan: identitas pelapor tidak dicatat oleh sistem. Laporan ini bersifat dugaan dan perlu diverifikasi oleh proktor/pengawas sebelum ada tindak lanjut.'));
+
+    // Tanda tangan
+    const sign = this._el('div', 'cp-sign');
+    const box = this._el('div', 'cp-sign-box');
+    box.appendChild(this._el('div', null, 'Mengetahui,'));
+    box.appendChild(this._el('div', null, 'Proktor Ujian'));
+    box.appendChild(this._el('div', 'cp-sign-space'));
+    box.appendChild(this._el('div', 'cp-sign-line', '( ........................................ )'));
+    sign.appendChild(box);
+    area.appendChild(sign);
+
+    document.body.appendChild(area);
+    return logo;
+  },
+
+  async print() {
+    // Pastikan data tersedia
+    if (!this._cache.length) {
+      try {
+        await this._waitForAuth();
+        this._cache = await window.DB.getComplaints();
+      } catch (err) {
+        console.warn('Gagal memuat pengaduan untuk dicetak:', err);
+      }
+    }
+
+    const rows = this._filterRows(this._cache);
+    if (!rows.length) {
+      Utils.showToast('Kosong', 'Tidak ada pengaduan untuk dicetak.', 'info');
+      return;
+    }
+
+    const logo = this._buildPrintArea(rows);
+    await this._commitPrint(logo);
+  },
+
+  /* Cetak lembar tindak lanjut untuk SATU pengaduan */
+  _buildSingleSheet(c) {
+    const old = document.getElementById('complaintPrintArea');
+    if (old) old.remove();
+
+    const area = this._el('div', 'cp-single');
+    area.id = 'complaintPrintArea';
+    const logo = this._buildKop(area);
+
+    area.appendChild(this._el('h1', 'cp-title', 'LEMBAR TINDAK LANJUT PENGADUAN'));
+
+    const code = String(c.id || '').slice(0, 6).toUpperCase() || '-';
+    const rowsData = [
+      ['Kode Laporan', code],
+      ['Waktu Laporan (WITA)', this._formatWita(this._toDate(c))],
+      ['Peserta Didik yang Dicurigai', c.suspected_name || '-'],
+      ['Ruang', c.room || '-'],
+      ['Status Saat Dicetak', c.status === 'selesai' ? 'Sudah ditindaklanjuti' : 'Belum ditindaklanjuti'],
+      ['Dicetak', `${this._nowWita()} WITA`]
+    ];
+    const detail = this._el('table', 'cp-detail');
+    rowsData.forEach(([k, v]) => {
+      const tr = this._el('tr');
+      tr.appendChild(this._el('th', null, k));
+      tr.appendChild(this._el('td', null, v));
+      detail.appendChild(tr);
+    });
+    area.appendChild(detail);
+
+    area.appendChild(this._el('div', 'cp-label', 'Deskripsi Kecurigaan (dari pelapor)'));
+    area.appendChild(this._el('div', 'cp-box cp-box-desc', c.description || '-'));
+
+    area.appendChild(this._el('div', 'cp-label', 'Hasil Verifikasi Pengawas / Proktor'));
+    area.appendChild(this._el('div', 'cp-box cp-box-write'));
+
+    area.appendChild(this._el('div', 'cp-label', 'Tindak Lanjut'));
+    area.appendChild(this._el('div', 'cp-box cp-box-write'));
+
+    area.appendChild(this._el('p', 'cp-note',
+      'Catatan: identitas pelapor tidak dicatat oleh sistem. Laporan ini bersifat dugaan dan harus diverifikasi sebelum ada tindak lanjut.'));
+
+    const sign = this._el('div', 'cp-sign cp-sign-two');
+    [['Pengawas Ruang', null], ['Proktor Ujian', null]].forEach(([title]) => {
+      const box = this._el('div', 'cp-sign-box');
+      box.appendChild(this._el('div', null, 'Mengetahui,'));
+      box.appendChild(this._el('div', null, title));
+      box.appendChild(this._el('div', 'cp-sign-space'));
+      box.appendChild(this._el('div', 'cp-sign-line', '( ........................................ )'));
+      sign.appendChild(box);
+    });
+    area.appendChild(sign);
+
+    document.body.appendChild(area);
+    return logo;
+  },
+
+  async printOne(id) {
+    const c = this._cache.find(x => x.id === id);
+    if (!c) {
+      Utils.showToast('Tidak ditemukan', 'Data pengaduan tidak ditemukan. Muat ulang lalu coba lagi.', 'error');
+      return;
+    }
+    const logo = this._buildSingleSheet(c);
+    await this._commitPrint(logo);
+  },
+
   resetFilters() {
-    const s = document.getElementById('complaintStatusFilter');
-    const q = document.getElementById('complaintSearchInput');
-    if (s) s.value = '';
-    if (q) q.value = '';
+    ['complaintStatusFilter', 'complaintRoomFilter', 'complaintSearchInput', 'complaintDateFrom', 'complaintDateTo']
+      .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
     this.renderAdminTable();
   },
 
