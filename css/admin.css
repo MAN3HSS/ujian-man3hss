@@ -521,3 +521,151 @@
   /* Cegah halaman di belakang ikut ter-scroll saat menu terbuka */
   body.sidebar-open { overflow: hidden; }
 }
+
+/* ==============================================================================
+   CETAK LAPORAN PENGADUAN (Hasil Pengaduan -> tombol Cetak)
+   ============================================================================== */
+#complaintPrintArea { display: none; }
+
+@page complaints {
+  size: A4 landscape;
+  margin: 12mm;
+}
+
+@media print {
+  body.printing-complaints {
+    background: #fff !important;
+    margin: 0;
+  }
+
+  /* Sembunyikan seluruh halaman admin, hanya laporan yang tercetak */
+  body.printing-complaints > *:not(#complaintPrintArea) {
+    display: none !important;
+  }
+
+  body.printing-complaints #complaintPrintArea {
+    display: block;
+    page: complaints;
+    color: #000;
+    font-family: 'Plus Jakarta Sans', Arial, sans-serif;
+    font-size: 10.5pt;
+    line-height: 1.4;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  #complaintPrintArea .cp-kop {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding-bottom: 8px;
+    border-bottom: 3px double #000;
+    margin-bottom: 12px;
+  }
+  #complaintPrintArea .cp-logo { width: 54px; height: 54px; object-fit: contain; }
+  #complaintPrintArea .cp-kop-text { text-align: center; }
+  #complaintPrintArea .cp-kop-1 { font-size: 10.5pt; font-weight: 600; }
+  #complaintPrintArea .cp-kop-2 { font-size: 13pt; font-weight: 800; letter-spacing: 0.02em; }
+  #complaintPrintArea .cp-kop-3 { font-size: 9pt; }
+
+  #complaintPrintArea .cp-title {
+    text-align: center;
+    font-size: 12.5pt;
+    font-weight: 800;
+    margin: 0 0 10px;
+    text-decoration: underline;
+  }
+
+  #complaintPrintArea .cp-meta { font-size: 9.5pt; margin-bottom: 10px; }
+
+  #complaintPrintArea .cp-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+  #complaintPrintArea .cp-table thead { display: table-header-group; }
+  #complaintPrintArea .cp-table tr { break-inside: avoid; page-break-inside: avoid; }
+  #complaintPrintArea .cp-table th,
+  #complaintPrintArea .cp-table td {
+    border: 1px solid #000;
+    padding: 5px 7px;
+    vertical-align: top;
+    font-size: 9.5pt;
+    word-break: break-word;
+  }
+  #complaintPrintArea .cp-table th {
+    background: #e5e7eb;
+    font-weight: 800;
+    text-align: center;
+  }
+  #complaintPrintArea .cp-table th:nth-child(1) { width: 6%; }
+  #complaintPrintArea .cp-table th:nth-child(2) { width: 14%; }
+  #complaintPrintArea .cp-table th:nth-child(3) { width: 20%; }
+  #complaintPrintArea .cp-table th:nth-child(4) { width: 9%; }
+  #complaintPrintArea .cp-table th:nth-child(5) { width: 38%; }
+  #complaintPrintArea .cp-table th:nth-child(6) { width: 13%; }
+  #complaintPrintArea .cp-center { text-align: center; }
+  #complaintPrintArea .cp-bold { font-weight: 700; }
+  #complaintPrintArea .cp-nowrap { white-space: nowrap; font-size: 9pt; }
+  #complaintPrintArea .cp-desc { white-space: pre-wrap; }
+
+  #complaintPrintArea .cp-note { font-size: 8.5pt; font-style: italic; margin: 10px 0 0; }
+
+  #complaintPrintArea .cp-sign {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 22px;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  #complaintPrintArea .cp-sign-box { text-align: center; min-width: 220px; }
+  #complaintPrintArea .cp-sign-space { height: 62px; }
+}
+
+/* ---- Lembar tindak lanjut (cetak satu pengaduan) ---- */
+@page complaint-one {
+  size: A4 portrait;
+  margin: 15mm;
+}
+
+@media print {
+  body.printing-complaints #complaintPrintArea.cp-single { page: complaint-one; }
+
+  #complaintPrintArea .cp-detail {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 12px;
+  }
+  #complaintPrintArea .cp-detail th,
+  #complaintPrintArea .cp-detail td {
+    border: 1px solid #000;
+    padding: 5px 8px;
+    font-size: 10pt;
+    text-align: left;
+    vertical-align: top;
+  }
+  #complaintPrintArea .cp-detail th {
+    width: 34%;
+    background: #e5e7eb;
+    font-weight: 800;
+  }
+  #complaintPrintArea .cp-label {
+    font-weight: 800;
+    font-size: 10pt;
+    margin: 12px 0 4px;
+  }
+  #complaintPrintArea .cp-box {
+    border: 1px solid #000;
+    padding: 8px 10px;
+    font-size: 10pt;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  #complaintPrintArea .cp-box-desc { white-space: pre-wrap; word-break: break-word; min-height: 70px; }
+  #complaintPrintArea .cp-box-write {
+    min-height: 90px;
+    background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 21px, #9ca3af 21px, #9ca3af 22px);
+  }
+  #complaintPrintArea .cp-sign-two { justify-content: space-between; }
+}
