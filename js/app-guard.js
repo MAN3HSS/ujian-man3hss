@@ -34,7 +34,7 @@
 
   // Halaman yang dikecualikan dari penjaga (nama file). Contoh: ['admin.html', 'login.html']
   // agar proktor tetap bisa membuka portal admin dari browser HP.
-  var EXEMPT_PAGES = [];
+  var EXEMPT_PAGES = ['admin.html', 'login.html'];
 
   // (Opsional) Link unduh aplikasi, wajib diawali https://. Kosongkan jika belum ada.
   var APP_DOWNLOAD_URL = '';
