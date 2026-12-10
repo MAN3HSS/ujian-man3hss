@@ -664,6 +664,8 @@ class FirebaseService {
       token_keluar_hash: tokenKeluarHash,
       device_type: devInfo.deviceType,
       browser: devInfo.browser,
+      app_source: devInfo.appSource,
+      app_version: devInfo.appVersion,
       started_at: now.toISOString(),
       expires_at: expiresAt,
       status: 'active',
