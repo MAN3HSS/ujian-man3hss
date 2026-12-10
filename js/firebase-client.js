@@ -349,8 +349,13 @@ class FirebaseService {
      EXAMS (Student-facing accessor)
   ============================================================ */
   async getExams(classId = null, filterType = null, grade = null) {
-    const allExams = await this.getAllExamsAdmin();
-    let exams = allExams.filter(e => e.status === 'active');
+    let exams;
+    if (this.isLive) {
+      const snap = await this._col('exams').where('status', '==', 'active').get();
+      exams = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    } else {
+      exams = (await this.getAllExamsAdmin()).filter(e => e.status === 'active');
+    }
 
     if (['Ujian Susulan', 'Remedial', 'Try Out', 'Khusus'].includes(filterType)) {
       return exams.filter(e => e.type === filterType);
@@ -435,8 +440,7 @@ class FirebaseService {
       };
     }
 
-    const exams = await this.getAllExamsAdmin();
-    const exam = exams.find(e => e.id === examId);
+    const exam = await this._getExamById(examId);
     if (!exam || exam.status !== 'active') {
       return { success: false, message: 'Ujian tidak ditemukan atau sedang dinonaktifkan oleh proktor.' };
     }
@@ -453,11 +457,13 @@ class FirebaseService {
       return { success: true, exam };
     }
 
-    const sessions = await this.getActiveSessions();
     const normalize = v => String(v === null || v === undefined ? '' : v).trim().toUpperCase().replace(/\s+/g, '');
     const cleanStudentName = (studentName || '').trim().toLowerCase();
     const cleanStudentNumber = normalize(studentNumber);
     const hasNumber = cleanStudentNumber && cleanStudentNumber !== '-';
+
+    // HEMAT BACA: ambil hanya sesi milik nomor/nama ini, bukan seluruh koleksi sessions.
+    const sessions = await this._findLockCandidates(studentNumber, studentName, !!hasNumber);
 
     const previousSession = sessions.find(s => {
       if (s.exam_id !== exam.id) return false;
@@ -497,6 +503,136 @@ class FirebaseService {
    * Barcode / Link Ujian) dan token keluar memakai default dari Pengaturan
    * jika ujian ini tidak punya token keluar sendiri.
    */
+  /* ============================================================
+     PEMBACAAN HEMAT (kuota gratis Firestore: 50.000 baca/hari)
+     Dulu setiap login / pelanggaran / token keluar mengunduh SELURUH
+     koleksi sessions & exams. Sekarang hanya dokumen yang dibutuhkan.
+  ============================================================ */
+  async _getExamById(examId) {
+    if (!examId) return null;
+    if (!this.isLive) {
+      return (StorageManager.get('db_exams', []) || []).find(e => e.id === examId) || null;
+    }
+    try {
+      const doc = await this._col('exams').doc(String(examId)).get();
+      return doc.exists ? { id: doc.id, ...doc.data() } : null;
+    } catch (err) {
+      console.warn('_getExamById error:', err);
+      return null;
+    }
+  }
+
+  /**
+   * Cari satu sesi lewat id dokumen / session_identifier / session_token.
+   * Maksimal 3 pembacaan kecil (bukan seluruh koleksi).
+   */
+  async _findSessionByAnyId(sessionId) {
+    if (!sessionId) return null;
+    const id = String(sessionId);
+
+    if (!this.isLive) {
+      const all = StorageManager.get('db_sessions', []) || [];
+      return all.find(s => s.id === id || s.session_identifier === id || s.session_token === id) || null;
+    }
+
+    const byField = async (field) => {
+      const snap = await this._col('sessions').where(field, '==', id).limit(1).get();
+      return snap.empty ? null : { id: snap.docs[0].id, ...snap.docs[0].data() };
+    };
+    const byDocId = async () => {
+      if (id.includes('/')) return null;
+      const doc = await this._col('sessions').doc(id).get();
+      return doc.exists ? { id: doc.id, ...doc.data() } : null;
+    };
+
+    // Token sesi di perangkat siswa berawalan "sess_"; selain itu biasanya id dokumen.
+    const order = id.startsWith('sess_')
+      ? [() => byField('session_identifier'), byDocId, () => byField('session_token')]
+      : [byDocId, () => byField('session_identifier'), () => byField('session_token')];
+
+    for (const attempt of order) {
+      const found = await attempt();
+      if (found) return found;
+    }
+    return null;
+  }
+
+  /**
+   * Sesi-sesi yang mungkin mengunci siswa ini (dipakai _preSessionCheck).
+   * Penyaringan akhir (ujian, status, kelas) tetap dilakukan di _preSessionCheck.
+   */
+  async _findLockCandidates(studentNumber, studentName, hasNumber) {
+    if (!this.isLive) return await this.getActiveSessions();
+
+    const uniq = (arr) => [...new Set(arr.filter(v => v !== '' && v !== null && v !== undefined))];
+    const results = new Map();
+    const collect = (snap) => snap.docs.forEach(d => results.set(d.id, { id: d.id, ...d.data() }));
+
+    if (hasNumber) {
+      const raw = String(studentNumber);
+      const variants = uniq([raw, raw.trim(), raw.trim().toUpperCase(), raw.trim().toUpperCase().replace(/\s+/g, '')]);
+      collect(await this._col('sessions').where('student_number', 'in', variants.slice(0, 10)).get());
+    } else {
+      const raw = String(studentName || '');
+      const key = raw.trim().toLowerCase();
+      if (key) {
+        collect(await this._col('sessions').where('student_name_key', '==', key).get());
+        // sesi lama (sebelum ada student_name_key): cocokkan nama persis
+        const exact = uniq([raw, raw.trim()]);
+        if (exact.length) collect(await this._col('sessions').where('student_name', 'in', exact).get());
+      }
+    }
+    return [...results.values()];
+  }
+
+  /**
+   * Cache realtime untuk halaman ADMIN. Satu listener menggantikan polling
+   * berulang (monitoring memuat ulang tiap 4 detik = ribuan baca per menit).
+   * Setelah snapshot pertama, hanya dokumen yang BERUBAH yang dihitung baca.
+   * Siswa (belum login) tidak memakai listener; mereka membaca sekali saja.
+   */
+  _watch(collectionName) {
+    this._watchers = this._watchers || {};
+    if (this._watchers[collectionName]) return this._watchers[collectionName];
+
+    const w = { data: null, unsub: null };
+    w.ready = new Promise((resolve) => {
+      try {
+        w.unsub = this._col(collectionName).onSnapshot(
+          (snap) => {
+            w.data = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            resolve();
+          },
+          (err) => {
+            console.warn(`Listener ${collectionName} gagal, kembali ke baca manual:`, err);
+            if (this._watchers && this._watchers[collectionName] === w) delete this._watchers[collectionName];
+            resolve();
+          }
+        );
+      } catch (err) {
+        if (this._watchers && this._watchers[collectionName] === w) delete this._watchers[collectionName];
+        resolve();
+      }
+    });
+
+    this._watchers[collectionName] = w;
+    return w;
+  }
+
+  async _getAllDocsCached(collectionName) {
+    const isAdmin = !!(this.auth && this.auth.currentUser);
+    if (!isAdmin) return await this._getAllDocs(collectionName);
+
+    const w = this._watch(collectionName);
+    // tunggu snapshot pertama (maks 8 detik), lalu pakai cache
+    let timer;
+    const timeout = new Promise(r => { timer = setTimeout(r, 8000); });
+    await Promise.race([w.ready, timeout]);
+    clearTimeout(timer);
+    if (w.data) return w.data.slice();
+    return await this._getAllDocs(collectionName);
+  }
+
   async _createSession(exam, studentName, classId, className, studentNumber, viaDirectLink = false) {
     const now = new Date();
     const devInfo = Utils.getDeviceInfo();
@@ -520,6 +656,7 @@ class FirebaseService {
       class_id: classId,
       class_name: className || 'Kelas',
       student_name: studentName || 'Peserta Ujian',
+      student_name_key: (studentName || 'Peserta Ujian').trim().toLowerCase(),
       student_number: studentNumber || '-',
       session_identifier: sessionToken,
       entry_method: viaDirectLink ? 'direct_link' : 'token',
@@ -574,13 +711,13 @@ class FirebaseService {
       return { success: false, message: 'Harap masukkan Token Keluar dari pengawas.' };
     }
 
-    const sessions = await this.getActiveSessions();
     const activeStoredSession = StorageManager.getActiveSession();
 
-    let session = sessions.find(s =>
-      (sessionId && (s.id === sessionId || s.session_identifier === sessionId || s.session_token === sessionId)) ||
-      (activeStoredSession && (s.id === activeStoredSession.session_id || s.session_identifier === activeStoredSession.session_token))
-    );
+    let session = await this._findSessionByAnyId(sessionId);
+    if (!session && activeStoredSession) {
+      session = (await this._findSessionByAnyId(activeStoredSession.session_id)) ||
+                (await this._findSessionByAnyId(activeStoredSession.session_token));
+    }
 
     if (!session && activeStoredSession) {
       session = activeStoredSession;
@@ -596,8 +733,7 @@ class FirebaseService {
     }
 
     if (session && session.exam_id) {
-      const exams = await this.getAllExamsAdmin();
-      const exam = exams.find(e => e.id === session.exam_id);
+      const exam = await this._getExamById(session.exam_id);
       if (exam) {
         const examPlain = (exam.token_keluar_plain || '').trim().toUpperCase();
         if (examPlain && cleanInput === examPlain) isExitValid = true;
@@ -620,8 +756,7 @@ class FirebaseService {
   }
 
   async logViolation(sessionToken, eventType, metadata = {}) {
-    const sessions = await this.getActiveSessions();
-    const session = sessions.find(s => s.session_identifier === sessionToken);
+    const session = await this._findSessionByAnyId(sessionToken);
     if (!session) return { success: false };
 
     const newCount = (session.violation_count || 0) + 1;
@@ -891,7 +1026,7 @@ class FirebaseService {
   ============================================================ */
   async getActiveSessions() {
     if (!this.isLive) return StorageManager.get('db_sessions', []);
-    return await this._getAllDocs('sessions');
+    return await this._getAllDocsCached('sessions');
   }
 
   async updateSessionStatus(sessionId, status, extraFields = {}) {
@@ -923,8 +1058,7 @@ class FirebaseService {
   }
 
   async checkSessionStatus(sessionId) {
-    const sessions = await this.getActiveSessions();
-    const sess = sessions.find(s => s.id === sessionId || s.session_identifier === sessionId || s.session_token === sessionId);
+    const sess = await this._findSessionByAnyId(sessionId);
     return sess ? sess.status : 'active';
   }
 
@@ -956,7 +1090,7 @@ class FirebaseService {
   ============================================================ */
   async getAllViolations() {
     if (!this.isLive) return StorageManager.get('db_violations', []);
-    return await this._getAllDocs('violations');
+    return await this._getAllDocsCached('violations');
   }
 
   async deleteViolation(violationId) {
