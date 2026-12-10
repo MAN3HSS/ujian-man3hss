@@ -135,9 +135,25 @@ const Utils = {
     else if (/Firefox\//i.test(ua)) browser = 'Mozilla Firefox';
     else if (/OPR\//i.test(ua)) browser = 'Opera';
 
+    // Dibuka dari Aplikasi Ujian (v1.2+ lewat ExamAppBridge) atau browser biasa?
+    let appSource = 'browser';   // 'app' | 'app_lama' | 'browser'
+    let appVersion = '';
+    try {
+      const bridge = window.ExamAppBridge;
+      if (bridge && typeof bridge.isApp === 'function' && bridge.isApp() === true) {
+        appSource = 'app';
+        try { appVersion = String(bridge.getVersionName() || ''); } catch (e) {}
+      }
+    } catch (e) {}
+    if (appSource === 'browser' && /Android/i.test(ua) && /;\s*wv\)/.test(ua)) {
+      appSource = 'app_lama';   // WebView Android tanpa jembatan = aplikasi v1.1
+    }
+
     return {
       deviceType,
       browser,
+      appSource,
+      appVersion,
       screenWidth: window.screen.width,
       screenHeight: window.screen.height,
       userAgent: ua,
