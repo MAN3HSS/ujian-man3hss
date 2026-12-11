@@ -453,6 +453,23 @@ const ExamsManager = {
     const raw = (text || '').trim();
     if (!raw) return null;
 
+    // Jalur cepat (1 pembacaan): link ?ujian=ID atau kode ujian polos
+    try {
+      let quickId = null;
+      try {
+        const u = new URL(raw);
+        quickId = (u.searchParams.get('ujian') || '').trim() || null;
+      } catch (e) {
+        if (/^[A-Za-z0-9_-]{6,}$/.test(raw)) quickId = raw;
+      }
+      if (quickId && window.DB && typeof window.DB._getExamById === 'function') {
+        const quick = await window.DB._getExamById(quickId);
+        if (quick) return quick;
+      }
+    } catch (err) {
+      console.warn('Pencarian cepat ujian gagal, lanjut cara biasa:', err);
+    }
+
     let exams = [];
     try {
       exams = await window.DB.getAllExamsAdmin();
@@ -489,42 +506,161 @@ const ExamsManager = {
     return null;
   },
 
+  /* Format barcode yang dibaca: QR + barcode batang yang umum */
+  _scannerFormats() {
+    const F = window.Html5QrcodeSupportedFormats;
+    if (!F) return undefined;
+    return [F.QR_CODE, F.CODE_128, F.CODE_39, F.CODE_93, F.EAN_13, F.EAN_8,
+            F.UPC_A, F.UPC_E, F.ITF, F.DATA_MATRIX, F.PDF_417, F.AZTEC];
+  },
+
+  /* Pesan yang jelas untuk masalah kamera */
+  _cameraErrorMessage(err) {
+    const blob = `${(err && err.name) || ''} ${(err && err.message) || ''} ${typeof err === 'string' ? err : ''}`;
+    if (/NotAllowed|Permission|denied/i.test(blob)) {
+      return 'Izin kamera ditolak. Buka Pengaturan HP > Aplikasi > Ujian MAN 3 HSS > Izin > Kamera > Izinkan, lalu coba lagi. Atau pakai "Pilih dari Foto".';
+    }
+    if (/NotFound|Requested device not found|no camera/i.test(blob)) {
+      return 'Kamera tidak ditemukan di perangkat ini. Gunakan "Pilih dari Foto" atau tempel link ujian.';
+    }
+    if (/NotReadable|TrackStart|in use|Could not start/i.test(blob)) {
+      return 'Kamera sedang dipakai aplikasi lain. Tutup aplikasi itu lalu coba lagi.';
+    }
+    if (/secure|https|NotSupported/i.test(blob)) {
+      return 'Kamera hanya bisa dipakai lewat koneksi aman (HTTPS).';
+    }
+    return 'Gagal membuka kamera. Coba lagi, atau gunakan "Pilih dari Foto".';
+  },
+
+  /* Hasil scan terbaca -> isi kolom link lalu cari ujiannya */
+  _onScanSuccess(decodedText) {
+    const urlInput = document.getElementById('directLinkUrlInput');
+    if (urlInput) urlInput.value = decodedText;
+    this.stopBarcodeScanner();
+    this.resolveDirectLink();
+  },
+
   async startBarcodeScanner() {
     const container = document.getElementById('directLinkScannerContainer');
     if (!container) return;
 
     if (!window.Html5Qrcode) {
-      Utils.showToast('Gagal', 'Pustaka pemindai kamera gagal dimuat. Pastikan koneksi internet aktif.', 'error');
+      Utils.showToast('Gagal', 'Pustaka pemindai kamera gagal dimuat. Muat ulang halaman, atau gunakan "Pilih dari Foto".', 'error');
       return;
     }
 
+    // Bersihkan pemindai sebelumnya (jika tombol ditekan lebih dari sekali)
+    this.stopBarcodeScanner();
+    await new Promise(r => setTimeout(r, 200));
+
     container.style.display = 'block';
-    container.innerHTML = '<div id="directLinkQrReader" style="width:100%;"></div>';
+    container.innerHTML =
+      '<div id="directLinkQrWrap"><div id="directLinkQrReader"></div></div>' +
+      '<div class="scan-hint">Arahkan kamera ke barcode/QR, jarak sekitar 15–25 cm, pastikan cukup terang dan tidak buram.</div>';
+
+    // Render video lebih besar dari tampilan (lalu diperkecil lewat CSS transform),
+    // karena pustaka membaca gambar sesuai ukuran video di layar.
+    const visibleW = Math.max(200, container.clientWidth || 320);
+    const factor = Math.max(1, Math.min(1.8, 1280 / visibleW));
+    this._scanFactor = factor;
+    const reader = document.getElementById('directLinkQrReader');
+    const wrap = document.getElementById('directLinkQrWrap');
+    reader.style.width = `${Math.round(visibleW * factor)}px`;
+    reader.style.transform = `scale(${1 / factor})`;
+    wrap.style.height = `${Math.round(visibleW * 0.75)}px`;
+
+    const scanner = new Html5Qrcode('directLinkQrReader', { formatsToSupport: this._scannerFormats(), verbose: false });
+    this._qrScanner = scanner;
+
+    const onSuccess = (text) => this._onScanSuccess(text);
+    const onFrameFail = () => { /* diabaikan: dipanggil tiap frame yang belum terbaca */ };
+
+    // Seluruh bingkai kamera dibaca (tanpa kotak kecil) dengan resolusi cukup tinggi
+    // supaya QR padat (mis. link Google Form panjang) tetap terbaca.
+    const config = {
+      fps: 12,
+      videoConstraints: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
+    };
 
     try {
-      this._qrScanner = new Html5Qrcode('directLinkQrReader');
-      const cameras = await Html5Qrcode.getCameras();
-      if (!cameras || cameras.length === 0) {
-        Utils.showToast('Kamera Tidak Ditemukan', 'Tidak ada kamera yang terdeteksi di perangkat ini.', 'error');
-        return;
+      try {
+        await scanner.start({ facingMode: 'environment' }, config, onSuccess, onFrameFail);
+      } catch (firstErr) {
+        if (this._qrScanner !== scanner) return;   // sudah dihentikan pengguna
+        console.warn('Scanner facingMode gagal, coba pilih kamera manual:', firstErr);
+        const cameras = await Html5Qrcode.getCameras();
+        if (!cameras || cameras.length === 0) throw firstErr;
+        const cam = cameras.find(c => /back|belakang|rear|environment/i.test(c.label)) || cameras[cameras.length - 1];
+        await scanner.start(cam.id, { fps: 12 }, onSuccess, onFrameFail);
       }
-      // Prioritaskan kamera belakang jika ada (biasanya lebih jelas untuk scan)
-      const backCam = cameras.find(c => /back|belakang|rear/i.test(c.label)) || cameras[0];
-
-      await this._qrScanner.start(
-        backCam.id,
-        { fps: 10, qrbox: 220 },
-        (decodedText) => {
-          const urlInput = document.getElementById('directLinkUrlInput');
-          if (urlInput) urlInput.value = decodedText;
-          this.stopBarcodeScanner();
-          this.resolveDirectLink();
-        },
-        () => { /* diabaikan: dipanggil terus tiap frame gagal decode */ }
-      );
+      this._fitScannerView();
     } catch (err) {
       console.warn('Camera scanner error:', err);
-      Utils.showToast('Gagal Membuka Kamera', 'Pastikan Anda mengizinkan akses kamera di browser.', 'error');
+      if (this._qrScanner === scanner) {
+        this.stopBarcodeScanner();
+        Utils.showToast('Gagal Membuka Kamera', this._cameraErrorMessage(err), 'error');
+      }
+    }
+  },
+
+  /* Sesuaikan tinggi tampilan kamera (ukuran baca TIDAK diubah, hanya bingkai visual) */
+  _fitScannerView() {
+    const wrap = document.getElementById('directLinkQrWrap');
+    const reader = document.getElementById('directLinkQrReader');
+    if (!wrap || !reader) return;
+    const F = this._scanFactor || 1;
+
+    const fit = () => {
+      const naturalH = reader.offsetHeight;
+      if (!naturalH) return;
+      const visibleH = naturalH / F;
+      const maxH = Math.max(200, Math.min(window.innerHeight * 0.52, 460));
+      const h = Math.min(visibleH, maxH);
+      wrap.style.height = `${Math.round(h)}px`;
+      const offset = (visibleH - h) / 2;   // potong atas/bawah secara visual jika bingkai terlalu tinggi
+      reader.style.transform = `translateY(${-Math.round(offset)}px) scale(${1 / F})`;
+    };
+
+    fit();
+    setTimeout(fit, 300);
+    setTimeout(fit, 1000);
+
+    if (this._scanResizeHandler) window.removeEventListener('resize', this._scanResizeHandler);
+    this._scanResizeHandler = fit;
+    window.addEventListener('resize', fit);
+  },
+
+  /* Scan dari foto / screenshot (cadangan kalau kamera sulit membaca) */
+  async scanFromImage(input) {
+    const file = input && input.files && input.files[0];
+    if (!file) return;
+
+    if (!window.Html5Qrcode) {
+      Utils.showToast('Gagal', 'Pustaka pemindai gagal dimuat. Muat ulang halaman.', 'error');
+      input.value = '';
+      return;
+    }
+
+    this.stopBarcodeScanner();
+
+    let holder = document.getElementById('directLinkFileScanHolder');
+    if (!holder) {
+      holder = document.createElement('div');
+      holder.id = 'directLinkFileScanHolder';
+      holder.style.display = 'none';
+      document.body.appendChild(holder);
+    }
+
+    const scanner = new Html5Qrcode('directLinkFileScanHolder', { formatsToSupport: this._scannerFormats(), verbose: false });
+    try {
+      const text = await scanner.scanFile(file, false);
+      this._onScanSuccess(text);
+    } catch (err) {
+      console.warn('Scan dari foto gagal:', err);
+      Utils.showToast('Tidak Terbaca', 'Barcode/QR pada foto tidak terbaca. Pastikan fotonya jelas, tidak buram, dan seluruh kodenya terlihat.', 'error');
+    } finally {
+      try { scanner.clear(); } catch (e) { /* abaikan */ }
+      input.value = '';
     }
   },
 
@@ -535,6 +671,11 @@ const ExamsManager = {
     // supaya modal selalu bisa langsung tertutup meski proses stop kamera
     // di baliknya lambat/gagal.
     if (container) { container.style.display = 'none'; }
+
+    if (this._scanResizeHandler) {
+      window.removeEventListener('resize', this._scanResizeHandler);
+      this._scanResizeHandler = null;
+    }
 
     if (this._qrScanner) {
       const scannerToStop = this._qrScanner;
@@ -585,7 +726,11 @@ const ExamsManager = {
       const looksLikeGoogleForm = this._extractGoogleFormId(inputText) || /^https?:\/\//i.test(inputText);
       if (!looksLikeGoogleForm) {
         if (findBtn) { findBtn.disabled = false; findBtn.textContent = 'Cari Ujian'; }
-        if (errEl) { errEl.textContent = 'Link/kode tidak dikenali. Pastikan itu link Google Form yang valid.'; errEl.style.display = 'block'; }
+        if (errEl) {
+          const shown = inputText.length > 80 ? inputText.slice(0, 77) + '...' : inputText;
+          errEl.textContent = `Link/kode tidak dikenali. Pastikan itu link Google Form yang valid. (Terbaca: "${shown}")`;
+          errEl.style.display = 'block';
+        }
         return;
       }
 
