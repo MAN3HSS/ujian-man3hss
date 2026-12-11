@@ -276,6 +276,10 @@
             <button type="button" class="btn btn-secondary" style="width:100%;" onclick="ExamsManager.startBarcodeScanner()">
               📷 Buka Kamera & Scan Barcode/QR
             </button>
+            <button type="button" class="btn btn-outline" style="width:100%; margin-top:0.5rem;" onclick="document.getElementById('directLinkFileInput').click()">
+              🖼️ Pilih dari Foto / Screenshot
+            </button>
+            <input type="file" id="directLinkFileInput" accept="image/*" style="display:none;" onchange="ExamsManager.scanFromImage(this)">
           </div>
           <div id="directLinkScannerContainer" style="display:none; margin-bottom:1rem;"></div>
 
@@ -490,7 +494,8 @@
   <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore-compat.js"></script>
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <!-- Pustaka pemindai barcode/QR disimpan lokal (tidak bergantung CDN/internet luar) -->
+  <script src="js/vendor/html5-qrcode.min.js"></script>
   <script src="js/firebase-client.js"></script>
   <script src="js/classes.js"></script>
   <script src="js/exams.js"></script>
