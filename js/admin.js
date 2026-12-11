@@ -1015,11 +1015,11 @@ const AdminController = {
     const isPaused = await window.DB.isGlobalExamPaused();
     if (isPaused) {
       btn.className = 'btn btn-sm btn-success animate-pulse';
-      btn.innerHTML = '🟢 Buka Kembali Semua Ujian';
+      btn.innerHTML = '<svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg><span class="btn-label">Buka Kembali</span>';
       btn.title = 'Ujian sedang dihentikan sementara. Klik untuk membuka kembali bagi siswa.';
     } else {
       btn.className = 'btn btn-sm btn-danger';
-      btn.innerHTML = '⛔ Hentikan Semua Ujian';
+      btn.innerHTML = '<svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-stop"/></svg><span class="btn-label">Hentikan Ujian</span>';
       btn.title = 'Klik untuk menghentikan sementara seluruh sesi ujian hari ini.';
     }
   },
