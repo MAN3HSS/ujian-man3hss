@@ -669,3 +669,165 @@
   }
   #complaintPrintArea .cp-sign-two { justify-content: space-between; }
 }
+
+/* ==============================================================================
+   RAPI & MINIMALIS — tombol topbar, chip filter, tabel monitoring
+   ============================================================================== */
+
+/* Tombol di bar atas: ikon + teks pendek; di HP hanya ikon */
+.admin-topbar .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+@media (max-width: 768px) {
+  .admin-topbar .btn .btn-label { display: none; }
+  .admin-topbar .btn { padding: 0.5rem 0.65rem; }
+}
+
+/* Label kecil (tanpa huruf kapital semua) — dipakai di tabel */
+.badge.mini-tag {
+  padding: 0.2rem 0.6rem;
+  font-size: 0.74rem;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  gap: 0.3rem;
+  line-height: 1.25;
+}
+.badge.mini-tag .ico { width: 13px; height: 13px; }
+.badge.mini-tag.mt-muted { opacity: 0.7; }
+
+/* Chip filter yang bisa diklik */
+.src-chips { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; }
+.src-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.32rem 0.45rem 0.32rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.src-chip .ico { width: 14px; height: 14px; }
+.src-chip .n {
+  min-width: 1.4rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--bg-surface-muted);
+  color: var(--text-main);
+  font-size: 0.72rem;
+  text-align: center;
+}
+.src-chip:hover { border-color: var(--primary-600); color: var(--text-main); }
+.src-chip.t-success .ico { color: var(--success); }
+.src-chip.t-warning .ico { color: var(--warning); }
+.src-chip.t-danger .ico { color: var(--danger); }
+.src-chip.active {
+  background: var(--primary-600);
+  border-color: var(--primary-600);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(5, 150, 105, 0.25);
+}
+.src-chip.active .ico { color: #fff; }
+.src-chip.active .n { background: rgba(255, 255, 255, 0.25); color: #fff; }
+
+.src-warn {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: var(--danger);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.src-warn .ico { width: 15px; height: 15px; }
+
+/* Tabel monitoring: tidak ada teks yang keluar / berlebihan */
+.mon-idx { text-align: center; font-weight: 700; color: var(--text-subtle); }
+.mon-who { min-width: 160px; }
+.mon-name {
+  font-weight: 800;
+  color: var(--text-main);
+  line-height: 1.25;
+  max-width: 220px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.mon-num {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--primary-700);
+  white-space: nowrap;
+}
+.mon-exam {
+  font-weight: 700;
+  font-size: 0.82rem;
+  line-height: 1.25;
+  max-width: 180px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.mon-dev { white-space: nowrap; }
+.mon-dev .badge { display: flex; width: fit-content; }
+.mon-dev .badge + .badge { margin-top: 0.25rem; }
+.mon-time { font-family: var(--font-mono); font-size: 0.8rem; white-space: nowrap; }
+.mon-actions { display: flex; gap: 0.35rem; align-items: center; }
+
+/* Tombol ikon */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.icon-btn .ico { width: 17px; height: 17px; }
+.icon-btn:hover { background: var(--bg-surface-muted); color: var(--text-main); }
+.icon-btn.danger { color: var(--danger); border-color: rgba(239, 68, 68, 0.45); }
+.icon-btn.danger:hover { background: rgba(239, 68, 68, 0.1); }
+.icon-btn.danger-soft { color: var(--text-subtle); }
+.icon-btn.danger-soft:hover { color: var(--danger); border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.08); }
+.icon-btn.primary { color: var(--primary-700); border-color: var(--primary-600); }
+.icon-btn.primary:hover { background: rgba(5, 150, 105, 0.1); }
+
+/* Tabel monitoring lebih padat supaya semua kolom muat di layar */
+.mon-table th,
+.mon-table td { padding: 0.7rem 0.6rem; }
+.mon-table th { white-space: nowrap; font-size: 0.72rem; letter-spacing: 0.04em; }
+.mon-table td:first-child, .mon-table th:first-child { padding-left: 0.9rem; }
+.mon-table td:last-child, .mon-table th:last-child { padding-right: 0.9rem; }
+.mon-table .mon-name { max-width: 190px; }
+.mon-table .mon-exam { max-width: 150px; }
+
+.mon-table .mon-who { min-width: 130px; }
+.mon-table .mon-name { max-width: 170px; }
+.mon-table .mon-exam { max-width: 125px; }
+.mon-table th, .mon-table td { padding-left: 0.5rem; padding-right: 0.5rem; }
+.mon-table .mon-time { font-size: 0.78rem; }
